@@ -23,30 +23,26 @@ class MainActivity : Activity() {
 
     private val carNames = listOf("Tiger Buggy", "Monster", "Thunder", "Tiger X")
     private val carPrices = listOf(0, 500, 1000, 2000)
-
-    private val carDescriptions = listOf(
-        "Стартовая машина",
-        "Мощный двигатель",
-        "Быстрая и лёгкая",
-        "Самая мощная машина"
-    )
-
     private val carColors = listOf(
-        Color.rgb(244, 145, 35),
-        Color.rgb(220, 55, 45),
-        Color.rgb(45, 130, 220),
-        Color.rgb(35, 35, 42)
+        Color.rgb(244,145,35), Color.rgb(220,55,45),
+        Color.rgb(45,130,220), Color.rgb(35,35,42)
     )
 
     private var coins = 250
     private var selectedCar = 0
     private var bestDistance = 0
+    private var selectedWorld = 0
     private val ownedCars = mutableSetOf(0)
+
+    // Прокачка отдельно для каждой машины
+    private val engine = IntArray(4)
+    private val wheels = IntArray(4)
+    private val suspension = IntArray(4)
+    private val tank = IntArray(4)
 
     private lateinit var statusText: TextView
     private lateinit var carNameText: TextView
     private lateinit var carInfoText: TextView
-    private lateinit var carPreview: CarPreviewView
     private lateinit var buyButton: Button
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -56,213 +52,284 @@ class MainActivity : Activity() {
     }
 
     private fun loadProgress() {
-        val prefs = getSharedPreferences("hill_tiger_save", Context.MODE_PRIVATE)
-
-        coins = prefs.getInt("coins", 250)
-        bestDistance = prefs.getInt("best_distance", 0)
-
-        selectedCar = prefs.getInt("selected_car", 0)
-            .coerceIn(0, carNames.lastIndex)
-
-        val saved = prefs.getString("owned_cars", "0") ?: "0"
+        val p = getSharedPreferences("hill_tiger_save", Context.MODE_PRIVATE)
+        coins = p.getInt("coins", 250)
+        bestDistance = p.getInt("best_distance", 0)
+        selectedCar = p.getInt("selected_car", 0).coerceIn(0, 3)
+        selectedWorld = p.getInt("selected_world", 0).coerceIn(0, 2)
 
         ownedCars.clear()
-
-        saved.split(",").forEach {
-            it.toIntOrNull()?.let { index ->
-                if (index in carNames.indices) ownedCars.add(index)
-            }
+        (p.getString("owned_cars", "0") ?: "0").split(",").forEach {
+            it.toIntOrNull()?.let { n -> if (n in 0..3) ownedCars.add(n) }
         }
-
         ownedCars.add(0)
-
         if (selectedCar !in ownedCars) selectedCar = 0
+
+        for (i in 0..3) {
+            engine[i] = p.getInt("engine_$i", 0)
+            wheels[i] = p.getInt("wheels_$i", 0)
+            suspension[i] = p.getInt("suspension_$i", 0)
+            tank[i] = p.getInt("tank_$i", 0)
+        }
     }
 
     private fun saveProgress() {
-        getSharedPreferences("hill_tiger_save", Context.MODE_PRIVATE)
-            .edit()
-            .putInt("coins", coins)
+        val e = getSharedPreferences("hill_tiger_save", Context.MODE_PRIVATE).edit()
+        e.putInt("coins", coins)
             .putInt("selected_car", selectedCar)
             .putInt("best_distance", bestDistance)
+            .putInt("selected_world", selectedWorld)
             .putString("owned_cars", ownedCars.sorted().joinToString(","))
-            .apply()
+        for (i in 0..3) {
+            e.putInt("engine_$i", engine[i])
+            e.putInt("wheels_$i", wheels[i])
+            e.putInt("suspension_$i", suspension[i])
+            e.putInt("tank_$i", tank[i])
+        }
+        e.apply()
+    }
+
+    private fun makeButton(text: String, action: () -> Unit): Button {
+        return Button(this).apply {
+            this.text = text
+            textSize = 12f
+            setOnClickListener { action() }
+        }
+    }
+
+    private fun addRow(root: LinearLayout, vararg buttons: Button) {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        buttons.forEach {
+            val lp = LinearLayout.LayoutParams(0, -2, 1f)
+            lp.setMargins(2, 2, 2, 2)
+            row.addView(it, lp)
+        }
+        root.addView(row, LinearLayout.LayoutParams(-1, -2))
     }
 
     private fun showGarage() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setPadding(20, 12, 20, 12)
-            setBackgroundColor(Color.rgb(18, 30, 48))
+            setPadding(12, 8, 12, 8)
+            setBackgroundColor(Color.rgb(18,30,48))
         }
 
-        val title = TextView(this).apply {
+        root.addView(TextView(this).apply {
             text = "🐯 HILL TIGER RACING"
-            textSize = 26f
-            setTextColor(Color.WHITE)
+            textSize = 25f
             gravity = Gravity.CENTER
-        }
-
-        root.addView(title, matchWrap())
+            setTextColor(Color.WHITE)
+        })
 
         statusText = TextView(this).apply {
-            textSize = 17f
-            setTextColor(Color.rgb(255, 215, 75))
+            textSize = 16f
             gravity = Gravity.CENTER
+            setTextColor(Color.rgb(255,215,75))
         }
+        root.addView(statusText)
 
-        root.addView(statusText, matchWrap())
-
-        carPreview = CarPreviewView(this)
-
-        val previewParams = LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT,
-            0,
-            1f
-        )
-
-        previewParams.setMargins(0, 8, 0, 8)
-        root.addView(carPreview, previewParams)
+        val preview = CarPreviewView(this)
+        root.addView(preview, LinearLayout.LayoutParams(-1, 0, 1f))
 
         carNameText = TextView(this).apply {
-            textSize = 22f
-            setTextColor(Color.WHITE)
+            textSize = 21f
             gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
         }
-
-        root.addView(carNameText, matchWrap())
+        root.addView(carNameText)
 
         carInfoText = TextView(this).apply {
-            textSize = 15f
+            textSize = 13f
+            gravity = Gravity.CENTER
             setTextColor(Color.LTGRAY)
-            gravity = Gravity.CENTER
         }
+        root.addView(carInfoText)
 
-        root.addView(carInfoText, matchWrap())
-
-        val controls = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-        }
-
-        val prev = Button(this).apply {
-            text = "◀"
-            setOnClickListener { changeCar(-1) }
-        }
-
-        val next = Button(this).apply {
-            text = "▶"
-            setOnClickListener { changeCar(1) }
-        }
-
-        buyButton = Button(this).apply {
-            setOnClickListener { buyOrSelectCar() }
-        }
-
-        val play = Button(this).apply {
-            text = "ИГРАТЬ"
-            setOnClickListener { showGame() }
-        }
-
-        controls.addView(prev, weightedButton())
-        controls.addView(buyButton, weightedButton())
-        controls.addView(next, weightedButton())
-        controls.addView(play, weightedButton())
-
-        root.addView(
-            controls,
-            LinearLayout.LayoutParams(-1, -2)
+        addRow(root,
+            makeButton("◀ МАШИНА") { changeCar(-1) },
+            makeButton("КУПИТЬ / ВЫБРАТЬ") { buyOrSelectCar() },
+            makeButton("МАШИНА ▶") { changeCar(1) }
         )
 
+        addRow(root,
+            makeButton("⚙ ДВИГАТЕЛЬ +") { upgrade("engine") },
+            makeButton("🛞 КОЛЁСА +") { upgrade("wheels") }
+        )
+        addRow(root,
+            makeButton("ПОДВЕСКА +") { upgrade("suspension") },
+            makeButton("⛽ БАК +") { upgrade("tank") }
+        )
+
+        root.addView(makeButton("🌍 ВЫБРАТЬ МИР И ИГРАТЬ") {
+            showWorldSelect()
+        })
+
         setContentView(root)
-        refreshGarage()
+        refreshGarage(preview)
     }
 
-    private fun weightedButton(): LinearLayout.LayoutParams {
-        val params = LinearLayout.LayoutParams(0, -2, 1f)
-        params.setMargins(3, 3, 3, 3)
-        return params
+    private fun refreshGarage(preview: CarPreviewView? = null) {
+        statusText.text = "🪙 $coins монет     🏆 Рекорд: $bestDistance м"
+        carNameText.text = carNames[selectedCar]
+        carInfoText.text =
+            if (selectedCar in ownedCars) {
+                "Двигатель ${engine[selectedCar]} • Колёса ${wheels[selectedCar]} • " +
+                "Подвеска ${suspension[selectedCar]} • Бак ${tank[selectedCar]}"
+            } else {
+                "Цена машины: ${carPrices[selectedCar]} монет"
+            }
+        preview?.carColor = carColors[selectedCar]
+        preview?.invalidate()
     }
 
-    private fun matchWrap() = LinearLayout.LayoutParams(-1, -2)
-
-    private fun changeCar(direction: Int) {
-        selectedCar =
-            (selectedCar + direction + carNames.size) % carNames.size
-        refreshGarage()
+    private fun changeCar(d: Int) {
+        selectedCar = (selectedCar + d + 4) % 4
+        showGarage()
     }
 
     private fun buyOrSelectCar() {
         if (selectedCar in ownedCars) {
             saveProgress()
-            Toast.makeText(
-                this,
-                "Выбрана ${carNames[selectedCar]}",
-                Toast.LENGTH_SHORT
-            ).show()
+            Toast.makeText(this, "Выбрана ${carNames[selectedCar]}", Toast.LENGTH_SHORT).show()
         } else {
             val price = carPrices[selectedCar]
-
             if (coins < price) {
-                Toast.makeText(
-                    this,
-                    "Не хватает монет: нужно $price",
-                    Toast.LENGTH_SHORT
-                ).show()
+                Toast.makeText(this, "Не хватает монет: $price", Toast.LENGTH_SHORT).show()
                 return
             }
-
             coins -= price
             ownedCars.add(selectedCar)
-
             saveProgress()
-            refreshGarage()
-
-            Toast.makeText(
-                this,
-                "Машина куплена!",
-                Toast.LENGTH_SHORT
-            ).show()
+            showGarage()
+            Toast.makeText(this, "Машина куплена!", Toast.LENGTH_SHORT).show()
         }
     }
 
-    private fun refreshGarage() {
-        statusText.text =
-            "🪙 $coins монет     🏆 Рекорд: $bestDistance м"
+    private fun upgrade(type: String) {
+        if (selectedCar !in ownedCars) {
+            Toast.makeText(this, "Сначала купи машину!", Toast.LENGTH_SHORT).show()
+            return
+        }
 
-        carNameText.text = carNames[selectedCar]
+        val level = when (type) {
+            "engine" -> engine[selectedCar]
+            "wheels" -> wheels[selectedCar]
+            "suspension" -> suspension[selectedCar]
+            else -> tank[selectedCar]
+        }
 
-        carInfoText.text = carDescriptions[selectedCar] +
-            if (selectedCar in ownedCars) " • В гараже"
-            else " • Цена: ${carPrices[selectedCar]} монет"
+        if (level >= 10) {
+            Toast.makeText(this, "Максимальный уровень!", Toast.LENGTH_SHORT).show()
+            return
+        }
 
-        carPreview.carColor = carColors[selectedCar]
-        carPreview.invalidate()
+        val price = 150 + level * 125
+        if (coins < price) {
+            Toast.makeText(this, "Нужно $price монет", Toast.LENGTH_SHORT).show()
+            return
+        }
 
-        buyButton.text =
-            if (selectedCar in ownedCars) "ВЫБРАТЬ"
-            else "КУПИТЬ"
+        coins -= price
+        when (type) {
+            "engine" -> engine[selectedCar]++
+            "wheels" -> wheels[selectedCar]++
+            "suspension" -> suspension[selectedCar]++
+            else -> tank[selectedCar]++
+        }
+        saveProgress()
+        showGarage()
+        Toast.makeText(this, "Улучшение установлено!", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun showWorldSelect() {
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(18, 18, 18, 18)
+            setBackgroundColor(Color.rgb(18,30,48))
+        }
+
+        root.addView(TextView(this).apply {
+            text = "ВЫБЕРИ МИР"
+            textSize = 27f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+        })
+
+        val worlds = listOf(
+            "🏜 ПУСТЫНЯ\nПесчаные холмы",
+            "❄ СНЕЖНЫЕ ГОРЫ\nКрутые снежные склоны",
+            "🌲 ЗЕЛЁНЫЙ ЛЕС\nДеревья и подвесные мосты"
+        )
+
+        worlds.forEachIndexed { index, name ->
+            val b = makeButton(name) {
+                selectedWorld = index
+                saveProgress()
+                showGame()
+            }
+            b.textSize = 17f
+            root.addView(b, LinearLayout.LayoutParams(-1, 0, 1f))
+        }
+
+        root.addView(makeButton("← НАЗАД В ГАРАЖ") { showGarage() })
+        setContentView(root)
     }
 
     private fun showGame() {
-        setContentView(
-            GameView(this, carColors[selectedCar]) { earned, distance ->
-                coins += earned
-                bestDistance = max(bestDistance, distance)
-                saveProgress()
+        val car = selectedCar
+        val world = selectedWorld
 
-                runOnUiThread {
-                    Toast.makeText(
-                        this,
-                        "Заезд окончен! +$earned монет",
-                        Toast.LENGTH_LONG
-                    ).show()
+        setContentView(GameView(
+            this,
+            carColors[car],
+            car,
+            world,
+            engine[car],
+            wheels[car],
+            suspension[car],
+            tank[car]
+        ) { earned, distance, tricks ->
+            coins += earned
+            bestDistance = max(bestDistance, distance)
+            saveProgress()
+            runOnUiThread { showResults(distance, earned, tricks) }
+        })
+    }
 
-                    showGarage()
-                }
-            }
-        )
+    private fun showResults(distance: Int, earned: Int, tricks: Int) {
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(24, 24, 24, 24)
+            setBackgroundColor(Color.rgb(18,30,48))
+        }
+
+        root.addView(TextView(this).apply {
+            text = "🏁 ЗАЕЗД ОКОНЧЕН!"
+            textSize = 27f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+        })
+
+        root.addView(TextView(this).apply {
+            text = "\nДистанция: $distance м\n" +
+                "Заработано: +$earned монет\n" +
+                "Сальто: $tricks\n" +
+                "Рекорд: $bestDistance м\n" +
+                "Всего монет: $coins"
+            textSize = 21f
+            gravity = Gravity.CENTER
+            setTextColor(Color.rgb(255,220,90))
+        })
+
+        root.addView(makeButton("🔁 ЕЩЁ ОДИН ЗАЕЗД") { showWorldSelect() })
+        root.addView(makeButton("🏠 В ГАРАЖ") { showGarage() })
+        setContentView(root)
     }
 
     @Deprecated("Deprecated in Android")
@@ -272,591 +339,540 @@ class MainActivity : Activity() {
 }
 
 private fun gradient(
-    canvas: Canvas,
-    paint: Paint,
-    left: Float,
-    top: Float,
-    right: Float,
-    bottom: Float,
-    topColor: Int,
-    bottomColor: Int
+    canvas: Canvas, paint: Paint,
+    left: Float, top: Float, right: Float, bottom: Float,
+    c1: Int, c2: Int
 ) {
-    paint.shader = LinearGradient(
-        0f, top, 0f, bottom,
-        topColor, bottomColor,
-        Shader.TileMode.CLAMP
-    )
+    paint.shader = LinearGradient(0f, top, 0f, bottom, c1, c2, Shader.TileMode.CLAMP)
     canvas.drawRect(left, top, right, bottom, paint)
     paint.shader = null
 }
 
 private class CarPreviewView(context: Context) : View(context) {
+    var carColor = Color.rgb(244,145,35)
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
 
-    var carColor: Int = Color.rgb(244, 145, 35)
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-
-    override fun onDraw(canvas: Canvas) {
-        super.onDraw(canvas)
-
+    override fun onDraw(c: Canvas) {
         val w = width.toFloat()
         val h = height.toFloat()
-
-        gradient(
-            canvas, paint, 0f, 0f, w, h,
-            Color.rgb(65, 155, 220),
-            Color.rgb(205, 235, 245)
-        )
-
-        paint.color = Color.WHITE
-        canvas.drawCircle(w * .78f, h * .18f, h * .09f, paint)
-
-        paint.color = Color.rgb(105, 145, 175)
-
-        val mountains = Path().apply {
-            moveTo(0f, h * .72f)
-            lineTo(w * .18f, h * .28f)
-            lineTo(w * .34f, h * .72f)
-            lineTo(w * .58f, h * .34f)
-            lineTo(w * .85f, h * .72f)
-            lineTo(w, h * .48f)
-            lineTo(w, h)
-            lineTo(0f, h)
-            close()
-        }
-
-        canvas.drawPath(mountains, paint)
-
-        paint.color = Color.rgb(85, 155, 75)
-        canvas.drawOval(-w * .15f, h * .64f, w * .55f, h * 1.15f, paint)
-        canvas.drawOval(w * .35f, h * .62f, w * 1.15f, h * 1.15f, paint)
-
-        canvas.save()
-        canvas.translate(w * .5f - 85f, h * .52f)
-        canvas.scale(1.45f, 1.45f)
-
-        paint.color = carColor
-        canvas.drawRoundRect(0f, 30f, 125f, 75f, 12f, 12f, paint)
-
-        paint.color = Color.rgb(35, 55, 75)
-        canvas.drawRoundRect(32f, 4f, 91f, 43f, 12f, 12f, paint)
-
-        paint.color = Color.rgb(135, 205, 235)
-        canvas.drawRoundRect(39f, 10f, 84f, 36f, 7f, 7f, paint)
-
-        paint.color = Color.BLACK
-        canvas.drawCircle(25f, 74f, 18f, paint)
-        canvas.drawCircle(98f, 74f, 18f, paint)
-
-        paint.color = Color.LTGRAY
-        canvas.drawCircle(25f, 74f, 8f, paint)
-        canvas.drawCircle(98f, 74f, 8f, paint)
-
-        canvas.restore()
+        gradient(c,p,0f,0f,w,h,Color.rgb(65,155,220),Color.rgb(205,235,245))
+        p.color = Color.WHITE
+        c.drawCircle(w*.8f,h*.18f,h*.08f,p)
+        p.color = Color.rgb(85,155,75)
+        c.drawOval(-w*.1f,h*.65f,w*.55f,h*1.1f,p)
+        c.drawOval(w*.4f,h*.62f,w*1.1f,h*1.1f,p)
+        c.save()
+        c.translate(w*.5f-80f,h*.5f)
+        c.scale(1.4f,1.4f)
+        p.color = carColor
+        c.drawRoundRect(0f,30f,125f,75f,12f,12f,p)
+        p.color = Color.rgb(35,55,75)
+        c.drawRoundRect(32f,4f,91f,43f,12f,12f,p)
+        p.color = Color.rgb(135,205,235)
+        c.drawRoundRect(39f,10f,84f,36f,7f,7f,p)
+        p.color = Color.BLACK
+        c.drawCircle(25f,74f,18f,p)
+        c.drawCircle(98f,74f,18f,p)
+        p.color = Color.LTGRAY
+        c.drawCircle(25f,74f,8f,p)
+        c.drawCircle(98f,74f,8f,p)
+        c.restore()
     }
 }
 
 private class GameView(
     context: Context,
     private val carColor: Int,
-    private val onFinish: (Int, Int) -> Unit
+    private val carIndex: Int,
+    private val world: Int,
+    private val engineLevel: Int,
+    private val wheelLevel: Int,
+    private val suspensionLevel: Int,
+    private val tankLevel: Int,
+    private val onFinish: (Int, Int, Int) -> Unit
 ) : View(context) {
 
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-
-    private var carWorldX = 150f
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    private var carX = 150f
     private var cameraX = 0f
-
-    private var velocity = 0f
-    private var distance = 0
-
     private var carY = 0f
-    private var verticalVelocity = 0f
-    private var carAngle = 0f
-    private var angularVelocity = 0f
-    private var physicsStarted = false
-
-    private var gasPressed = false
-    private var brakePressed = false
-
-    private var fuel = 100f
-    private var earnedCoins = 0
+    private var velocity = 0f
+    private var vy = 0f
+    private var angle = 0f
+    private var spinSpeed = 0f
+    private var distance = 0
+    private var fuel = 100f + tankLevel * 25f
+    private val maxFuel = fuel
+    private var earned = 0
+    private var tricks = 0
     private var finished = false
-
-    private var wheelRotation = 0f
-    private var shake = 0f
+    private var gas = false
+    private var brake = false
+    private var nitro = false
+    private var nitroFuel = 100f
+    private var wheelTurn = 0f
     private var frame = 0
+    private var shake = 0f
+    private var airborne = false
+    private var airRotation = 0f
+    private var fuelMessage = 0
+    private val collected = mutableSetOf<Int>()
+    private val cansCollected = mutableSetOf<Int>()
 
-    private val collectedCoins = mutableSetOf<Int>()
+    private data class Particle(
+        var x: Float, var y: Float, var vx: Float, var vy: Float,
+        var life: Int, val color: Int, val radius: Float
+    )
+    private val particles = mutableListOf<Particle>()
 
-    private fun groundAt(worldX: Float, h: Float): Float {
-        return h * .70f +
-            sin(worldX / 100f) * 22f +
-            sin(worldX / 47f) * 9f +
-            sin(worldX / 230f) * 18f
+    private fun baseGround(x: Float, h: Float): Float {
+        val variation = when (world) {
+            0 -> sin(x/95f)*31f + sin(x/43f)*10f + sin(x/260f)*17f
+            1 -> sin(x/75f)*48f + sin(x/36f)*15f + sin(x/210f)*24f
+            else -> sin(x/110f)*25f + sin(x/52f)*11f + sin(x/250f)*18f
+        }
+        return h*.70f + variation
     }
 
-    private fun finishGame() {
+    private fun isBridge(x: Float): Boolean {
+        return world == 2 && (x % 2600f) in 1250f..1690f
+    }
+
+    private fun groundAt(x: Float, h: Float): Float {
+        return if (isBridge(x)) h*.66f else baseGround(x,h)
+    }
+
+    private fun finish() {
         if (finished) return
         finished = true
-        gasPressed = false
-        brakePressed = false
-
-        onFinish(earnedCoins + 25, distance)
+        gas = false
+        brake = false
+        nitro = false
+        onFinish(earned + 25, distance, tricks)
     }
 
-    override fun onDraw(canvas: Canvas) {
-        super.onDraw(canvas)
+    private fun addParticle(x: Float, y: Float, color: Int, amount: Int) {
+        repeat(amount) {
+            particles.add(Particle(
+                x, y,
+                (Math.random().toFloat()-.5f)*5f,
+                -Math.random().toFloat()*4f,
+                18 + (Math.random()*18).toInt(),
+                color,
+                2f + Math.random().toFloat()*4f
+            ))
+        }
+    }
 
+    override fun onDraw(c: Canvas) {
+        super.onDraw(c)
         val w = width.toFloat()
         val h = height.toFloat()
-
         frame++
-
-        if (!physicsStarted) {
-            carY = (
-                groundAt(carWorldX + 25f, h) +
-                    groundAt(carWorldX + 99f, h)
-                ) / 2f - 88f
-
-            physicsStarted = true
-        }
-
         if (finished) return
 
-        // Двигатель
-        if (gasPressed && fuel > 0f) {
-            velocity = min(velocity + .22f, 12f)
-            fuel = max(0f, fuel - .055f)
-        }
+        if (carY == 0f) carY = groundAt(carX+60f,h)-88f
 
-        if (brakePressed) {
-            velocity = max(velocity - .35f, -3f)
+        val baseSpeed = when (carIndex) {
+            0 -> 10.5f
+            1 -> 9.5f
+            2 -> 12f
+            else -> 13f
         }
+        val maxSpeed = baseSpeed + engineLevel*1.1f
 
-        if (!gasPressed && !brakePressed) {
-            velocity *= .985f
+        if (gas && fuel > 0f) {
+            velocity = min(maxSpeed, velocity + .16f + engineLevel*.025f)
+            fuel = max(0f, fuel - (.045f + velocity*.0018f))
         }
-
+        if (brake) velocity = max(-2f, velocity-.28f)
+        if (nitro && nitroFuel > 0f && fuel > 0f) {
+            velocity = min(maxSpeed+7f, velocity+.35f)
+            nitroFuel = max(0f,nitroFuel-1.1f)
+            if (frame%3==0) addParticle(carX-cameraX,carY+65f,Color.CYAN,2)
+        } else {
+            nitroFuel = min(100f,nitroFuel+.08f)
+        }
+        if (!gas && !brake && !nitro) velocity *= .988f
         if (fuel <= 0f) {
-            finishGame()
+            finish()
             return
         }
 
-        carWorldX = max(80f, carWorldX + velocity)
-        wheelRotation += velocity * .08f
+        val grip = 1f + wheelLevel*.07f
+        carX = max(80f,carX + velocity*grip)
+        wheelTurn += velocity*.08f
 
-        val rearGround = groundAt(carWorldX + 25f, h)
-        val frontGround = groundAt(carWorldX + 99f, h)
-        val targetCarY = (rearGround + frontGround) / 2f - 88f
+        val ground = (groundAt(carX+25f,h)+groundAt(carX+99f,h))/2f-88f
+        val wasAirborne = airborne
 
-        // Гравитация и подвеска
-        verticalVelocity += .75f
-        carY += verticalVelocity
+        vy += .72f
+        carY += vy
 
-        if (carY >= targetCarY) {
-            val impact = verticalVelocity
-            carY = targetCarY
-
-            if (impact > 3f) {
-                verticalVelocity = -min(impact * .30f, 8f)
-                shake = min(impact * 1.5f, 12f)
-            } else {
-                verticalVelocity = 0f
-            }
-        }
-
-        val slopeAngle = atan2(
-            frontGround - rearGround,
-            74f
-        )
-
-        val airborne = carY < targetCarY - 2f
+        airborne = carY < ground-2f
 
         if (airborne) {
-            if (gasPressed) angularVelocity -= .0018f
-            if (brakePressed) angularVelocity += .0025f
-
-            angularVelocity *= .99f
-            carAngle += angularVelocity
-        } else {
-            angularVelocity *= .85f
-            carAngle += (slopeAngle - carAngle) * .16f
+            if (gas) spinSpeed -= .075f
+            if (brake) spinSpeed += .075f
+            spinSpeed *= .995f
+            angle += spinSpeed
+            airRotation += abs(spinSpeed)
+        } else if (carY >= ground) {
+            carY = ground
+            if (wasAirborne) {
+                if (airRotation >= Math.PI*1.65) {
+                    tricks++
+                    earned += 50
+                    fuelMessage = 65
+                    addParticle(carX-cameraX+60f,carY+75f,Color.YELLOW,18)
+                }
+                val softness = 1f/(1f+suspensionLevel*.22f)
+                if (abs(vy)>3f) {
+                    shake = min(abs(vy)*softness,12f)
+                    addParticle(carX-cameraX+35f,ground+5f,Color.LTGRAY,8)
+                }
+                airRotation = 0f
+                spinSpeed = 0f
+            }
+            vy = if (wasAirborne) -min(abs(vy)*.10f/(1f+suspensionLevel*.2f),2.5f) else 0f
+            val slope = atan2(
+                groundAt(carX+99f,h)-groundAt(carX+25f,h),74f
+            )
+            angle += (slope-angle)*.16f
         }
 
-        carAngle = carAngle.coerceIn(-.65f, .65f)
-
+        // Камера следует за машиной
+        val targetCamera = max(0f,carX-w*.38f)
+        cameraX += (targetCamera-cameraX)*.12f
+        distance = ((carX-150f)/10f).toInt().coerceAtLeast(0)
         shake *= .82f
 
-        val cameraTarget = max(0f, carWorldX - w * .38f)
-        cameraX += (cameraTarget - cameraX) * .12f
-
-        distance = ((carWorldX - 150f) / 10f)
-            .toInt().coerceAtLeast(0)
-
-        // Сбор монет
-        val coinIndex = ((carWorldX - 500f) / 280f).toInt()
-
-        for (i in max(0, coinIndex - 1)..coinIndex + 1) {
-            val coinX = 500f + i * 280f
-
-            if (
-                abs(carWorldX - coinX) < 48f &&
-                collectedCoins.add(i)
-            ) {
-                earnedCoins += 10
+        // Ряды монет
+        val rowNumber = (carX/900f).toInt()
+        for (row in max(0,rowNumber-1)..rowNumber+2) {
+            val start = 500f + row*900f
+            for (j in 0..5) {
+                val id = row*10+j
+                val coinX = start+j*38f
+                if (abs(carX+60f-coinX)<38f &&
+                    abs(carY+40f-(groundAt(coinX,h)-65f))<95f &&
+                    collected.add(id)) {
+                    earned += 10
+                    addParticle(coinX-cameraX,groundAt(coinX,h)-65f,Color.YELLOW,5)
+                }
             }
         }
 
-        // Небо
-        gradient(
-            canvas, paint, 0f, 0f, w, h,
-            Color.rgb(65, 160, 230),
-            Color.rgb(195, 230, 245)
-        )
-
-        // Солнце
-        paint.color = Color.rgb(255, 238, 140)
-        canvas.drawCircle(w * .82f, h * .17f, 38f, paint)
-
-        // Облака
-        canvas.save()
-        canvas.translate(-cameraX * .06f, 0f)
-
-        for (i in -1..3) {
-            val offset = i * w
-            drawCloud(canvas, offset + w * .17f, h * .18f)
-            drawCloud(canvas, offset + w * .65f, h * .25f)
-        }
-
-        canvas.restore()
-
-        // Горы
-        canvas.save()
-        canvas.translate(-cameraX * .18f, 0f)
-
-        for (i in -1..3) {
-            val offset = i * w
-
-            paint.color = Color.rgb(115, 155, 185)
-
-            val mountains = Path().apply {
-                moveTo(offset, h * .65f)
-                lineTo(offset + w * .16f, h * .30f)
-                lineTo(offset + w * .34f, h * .64f)
-                lineTo(offset + w * .57f, h * .34f)
-                lineTo(offset + w * .83f, h * .66f)
-                lineTo(offset + w, h * .42f)
-                lineTo(offset + w, h)
-                lineTo(offset, h)
-                close()
+        // Канистры бензина
+        val canNumber = (carX/1800f).toInt()
+        for (i in max(0,canNumber-1)..canNumber+2) {
+            val canX = 1100f + i*1800f
+            val canY = groundAt(canX,h)-58f
+            if (abs(carX+60f-canX)<48f &&
+                abs(carY+40f-canY)<100f &&
+                cansCollected.add(i)) {
+                fuel = maxFuel
+                fuelMessage = 100
+                earned += 15
+                addParticle(canX-cameraX,canY,Color.GREEN,24)
             }
-
-            canvas.drawPath(mountains, paint)
         }
 
-        canvas.restore()
+        // Небо разных миров
+        when (world) {
+            0 -> gradient(c,p,0f,0f,w,h,Color.rgb(245,165,75),Color.rgb(255,225,155))
+            1 -> gradient(c,p,0f,0f,w,h,Color.rgb(80,145,205),Color.rgb(215,235,245))
+            else -> gradient(c,p,0f,0f,w,h,Color.rgb(75,170,215),Color.rgb(205,235,205))
+        }
 
-        // Земля
-        val groundPath = Path().apply {
-            moveTo(0f, groundAt(cameraX, h))
+        p.color = if (world==0) Color.rgb(255,225,100) else Color.rgb(255,245,180)
+        c.drawCircle(w*.82f,h*.16f,35f,p)
 
-            var x = 0f
-            while (x <= w + 10f) {
-                lineTo(x, groundAt(cameraX + x, h))
-                x += 10f
+        // Дальний фон: лесные деревья или горы
+        c.save()
+        c.translate(-cameraX*.16f,0f)
+        for (i in -1..8) {
+            val x = i*w*.35f
+            if (world==2) {
+                p.color = Color.rgb(35,105,65)
+                val path = Path().apply {
+                    moveTo(x,h*.66f); lineTo(x+38f,h*.28f)
+                    lineTo(x+76f,h*.66f); close()
+                }
+                c.drawPath(path,p)
+                c.drawRect(x+34f,h*.55f,x+43f,h*.72f,p)
+            } else {
+                p.color = if (world==1) Color.rgb(180,205,220) else Color.rgb(195,135,75)
+                val path = Path().apply {
+                    moveTo(x,h*.67f); lineTo(x+75f,h*.30f)
+                    lineTo(x+145f,h*.67f); close()
+                }
+                c.drawPath(path,p)
+                if (world==1) {
+                    p.color = Color.WHITE
+                    c.drawCircle(x+75f,h*.37f,13f,p)
+                }
             }
+        }
+        c.restore()
 
-            lineTo(w, h)
-            lineTo(0f, h)
-            close()
+        // Земля и поверхность
+        val path = Path().apply {
+            moveTo(0f,groundAt(cameraX,h))
+            var x=0f
+            while (x<=w+10f) {
+                lineTo(x,groundAt(cameraX+x,h))
+                x+=8f
+            }
+            lineTo(w,h); lineTo(0f,h); close()
         }
 
-        paint.color = Color.rgb(115, 180, 75)
-        canvas.drawPath(groundPath, paint)
+        p.color = when(world) {
+            0 -> Color.rgb(211,155,75)
+            1 -> Color.rgb(225,237,245)
+            else -> Color.rgb(85,165,75)
+        }
+        c.drawPath(path,p)
 
-        // Почва
         val dirt = Path().apply {
-            moveTo(0f, groundAt(cameraX, h) + 22f)
-
-            var x = 0f
-            while (x <= w + 10f) {
-                lineTo(x, groundAt(cameraX + x, h) + 22f)
-                x += 10f
+            moveTo(0f,groundAt(cameraX,h)+22f)
+            var x=0f
+            while(x<=w+10f) {
+                lineTo(x,groundAt(cameraX+x,h)+22f)
+                x+=8f
             }
-
-            lineTo(w, h)
-            lineTo(0f, h)
-            close()
+            lineTo(w,h); lineTo(0f,h); close()
         }
-
-        paint.color = Color.rgb(125, 80, 48)
-        canvas.drawPath(dirt, paint)
-
-        // Трава
-        paint.color = Color.rgb(55, 135, 55)
-
-        for (i in 0..28) {
-            val x = i * (w / 28f)
-            val y = groundAt(cameraX + x, h)
-
-            canvas.drawLine(x, y, x - 4f, y - 10f, paint)
-            canvas.drawLine(x + 3f, y, x + 7f, y - 8f, paint)
+        p.color = when(world) {
+            0 -> Color.rgb(155,100,50)
+            1 -> Color.rgb(165,190,205)
+            else -> Color.rgb(105,75,48)
         }
+        c.drawPath(dirt,p)
 
-        // Монеты на трассе
-        for (i in 0..(distance / 28 + 3)) {
-            val coinX = 500f + i * 280f
-            val screenX = coinX - cameraX
-
-            if (
-                screenX in -30f..(w + 30f) &&
-                i !in collectedCoins
-            ) {
-                val coinY = groundAt(coinX, h) - 65f
-
-                paint.color = Color.rgb(255, 190, 25)
-                canvas.drawCircle(screenX, coinY, 13f, paint)
-
-                paint.color = Color.rgb(255, 240, 120)
-                canvas.drawCircle(screenX, coinY, 8f, paint)
-
-                paint.color = Color.rgb(190, 115, 10)
-                paint.textSize = 13f
-                canvas.drawText("$", screenX - 4f, coinY + 5f, paint)
+        // Подвесные мосты в лесу
+        if (world==2) {
+            for (i in -1..3) {
+                val start = 1250f+i*2600f
+                val sx = start-cameraX
+                if (sx < w+500f && sx > -500f) {
+                    val gy = h*.66f
+                    p.color = Color.rgb(95,65,40)
+                    for (j in 0..12) {
+                        val plankX=sx+j*36f
+                        c.drawRect(plankX,gy-5f,plankX+32f,gy+9f,p)
+                    }
+                    p.color = Color.rgb(65,55,45)
+                    p.strokeWidth=4f
+                    c.drawLine(sx,gy-55f,sx+432f,gy-55f,p)
+                    c.drawLine(sx,gy-55f,sx,gy,p)
+                    c.drawLine(sx+432f,gy-55f,sx+432f,gy,p)
+                    for (j in 0..12) {
+                        val px=sx+j*36f
+                        c.drawLine(px,gy-55f,px,gy,p)
+                    }
+                    p.strokeWidth=1f
+                }
             }
         }
 
-        val screenCarX = carWorldX - cameraX
-
-        // Пыль при езде и приземлении
-        if (velocity > 1f || shake > 2f) {
-            paint.color = Color.argb(110, 220, 205, 175)
-
-            val dustY = groundAt(carWorldX + 20f, h)
-
-            canvas.drawCircle(
-                screenCarX - 8f,
-                dustY - 5f,
-                7f + (frame % 4),
-                paint
-            )
-
-            canvas.drawCircle(
-                screenCarX - 20f,
-                dustY - 13f,
-                5f,
-                paint
-            )
+        // Монеты и канистры на видимой части карты
+        val firstRow = max(0,(cameraX/900f).toInt()-1)
+        for (row in firstRow..firstRow+3) {
+            val start=500f+row*900f
+            for (j in 0..5) {
+                val id=row*10+j
+                val wx=start+j*38f
+                val sx=wx-cameraX
+                if (id !in collected && sx in -30f..w+30f) {
+                    val cy=groundAt(wx,h)-65f
+                    p.color=Color.rgb(255,190,20)
+                    c.drawCircle(sx,cy,12f,p)
+                    p.color=Color.rgb(255,245,140)
+                    c.drawCircle(sx,cy,6f,p)
+                }
+            }
         }
 
-        // Машина с вращением кузова и колёс
-        canvas.save()
-
-        val shakeX = sin(frame.toFloat()) * shake
-        canvas.translate(shakeX, 0f)
-
-        canvas.rotate(
-            Math.toDegrees(carAngle.toDouble()).toFloat(),
-            screenCarX + 66f,
-            carY + 40f
-        )
-
-        drawCar(canvas, screenCarX, carY)
-
-        canvas.restore()
-
-        // Панель дистанции
-        paint.color = Color.argb(190, 20, 35, 50)
-        canvas.drawRoundRect(12f, 12f, 250f, 115f, 16f, 16f, paint)
-
-        paint.color = Color.WHITE
-        paint.textSize = 20f
-        paint.isFakeBoldText = true
-        canvas.drawText("🏁 $distance м", 27f, 40f, paint)
-
-        paint.textSize = 15f
-        paint.isFakeBoldText = false
-        canvas.drawText("🪙 +$earnedCoins", 27f, 66f, paint)
-        canvas.drawText("🏆 Рекорд: $distance м", 27f, 91f, paint)
-
-        // Индикатор топлива
-        paint.color = Color.DKGRAY
-        canvas.drawRoundRect(270f, 20f, 430f, 42f, 8f, 8f, paint)
-
-        paint.color = if (fuel > 30f) {
-            Color.rgb(70, 205, 90)
-        } else {
-            Color.rgb(235, 65, 45)
+        val firstCan=max(0,(cameraX/1800f).toInt()-1)
+        for (i in firstCan..firstCan+3) {
+            val wx=1100f+i*1800f
+            val sx=wx-cameraX
+            if (i !in cansCollected && sx in -35f..w+35f) {
+                val cy=groundAt(wx,h)-58f
+                p.color=Color.rgb(35,165,65)
+                c.drawRoundRect(sx-13f,cy-18f,sx+13f,cy+18f,5f,5f,p)
+                p.color=Color.YELLOW
+                c.drawRect(sx-7f,cy-23f,sx+7f,cy-17f,p)
+                p.color=Color.WHITE
+                p.textSize=13f
+                p.textAlign=Paint.Align.CENTER
+                c.drawText("F",sx,cy+5f,p)
+                p.textAlign=Paint.Align.LEFT
+            }
         }
 
-        canvas.drawRoundRect(
-            273f, 23f,
-            273f + 154f * fuel / 100f, 39f,
-            6f, 6f, paint
-        )
+        // Эффекты частиц
+        val screenX=carX-cameraX
+        if (velocity>1f && frame%3==0) {
+            addParticle(screenX+20f,groundAt(carX+20f,h),Color.LTGRAY,2)
+        }
+        val iterator=particles.iterator()
+        while(iterator.hasNext()) {
+            val a=iterator.next()
+            a.x+=a.vx
+            a.y+=a.vy
+            a.vy+=.12f
+            a.life--
+            p.color=a.color
+            p.alpha=(a.life*255/35).coerceIn(0,255)
+            c.drawCircle(a.x,a.y,a.radius,p)
+            p.alpha=255
+            if(a.life<=0) iterator.remove()
+        }
 
-        paint.color = Color.WHITE
-        paint.textSize = 13f
-        canvas.drawText("⛽ БЕНЗИН ${fuel.toInt()}%", 270f, 60f, paint)
+        // Машина
+        c.save()
+        c.translate(sin(frame.toFloat())*shake,0f)
+        c.rotate(Math.toDegrees(angle.toDouble()).toFloat(),screenX+66f,carY+40f)
+        drawCar(c,screenX,carY)
+        c.restore()
 
-        // Кнопка гаража
-        paint.color = Color.argb(190, 20, 35, 50)
-        canvas.drawRoundRect(12f, 125f, 130f, 168f, 12f, 12f, paint)
+        // Панель
+        p.color=Color.argb(195,15,30,45)
+        c.drawRoundRect(10f,10f,260f,145f,15f,15f,p)
+        p.color=Color.WHITE
+        p.textSize=19f
+        p.isFakeBoldText=true
+        c.drawText("$distance м",25f,38f,p)
+        p.textSize=15f
+        p.isFakeBoldText=false
+        c.drawText("🪙 +$earned",25f,64f,p)
+        c.drawText("🏆 Рекорд",25f,88f,p)
+        c.drawText("🌍 "+listOf("Пустыня","Снежные горы","Зелёный лес")[world],25f,115f,p)
 
-        paint.color = Color.WHITE
-        paint.textSize = 16f
-        canvas.drawText("← ГАРАЖ", 27f, 153f, paint)
+        // Бензин
+        p.color=Color.DKGRAY
+        c.drawRoundRect(275f,18f,445f,39f,7f,7f,p)
+        p.color=if(fuel/maxFuel>.3f) Color.GREEN else Color.RED
+        c.drawRoundRect(278f,21f,278f+164f*(fuel/maxFuel),36f,5f,5f,p)
+        p.color=Color.WHITE
+        p.textSize=13f
+        c.drawText("⛽ ${fuel.toInt()} / ${maxFuel.toInt()}%",275f,58f,p)
 
-        // Педали
-        drawPedal(canvas, w * .72f, h * .87f, "ГАЗ", gasPressed)
-        drawPedal(canvas, w * .90f, h * .87f, "ТОРМОЗ", brakePressed)
+        p.color=Color.DKGRAY
+        c.drawRoundRect(275f,67f,405f,82f,6f,6f,p)
+        p.color=Color.CYAN
+        c.drawRoundRect(278f,70f,278f+124f*nitroFuel/100f,79f,4f,4f,p)
+        p.color=Color.WHITE
+        c.drawText("NITRO",410f,80f,p)
+
+        if (fuelMessage>0) {
+            fuelMessage--
+            p.color=Color.rgb(20,170,65)
+            c.drawRoundRect(w*.20f,h*.25f,w*.80f,h*.25f+55f,15f,15f,p)
+            p.color=Color.WHITE
+            p.textSize=20f
+            p.textAlign=Paint.Align.CENTER
+            c.drawText("БАК ЗАПРАВЛЕН! 100%",w*.5f,h*.25f+35f,p)
+            p.textAlign=Paint.Align.LEFT
+        }
+
+        // Гараж и кнопки
+        p.color=Color.argb(190,20,35,50)
+        c.drawRoundRect(10f,155f,130f,198f,10f,10f,p)
+        p.color=Color.WHITE
+        p.textSize=15f
+        c.drawText("← ГАРАЖ",22f,182f,p)
+
+        drawPedal(c,w*.70f,h*.87f,"ГАЗ",gas)
+        drawPedal(c,w*.89f,h*.87f,"ТОРМОЗ",brake)
+        drawPedal(c,w*.50f,h*.73f,"NITRO",nitro)
 
         postInvalidateDelayed(30)
     }
 
-    private fun drawCloud(canvas: Canvas, x: Float, y: Float) {
-        canvas.save()
-        canvas.translate(x, y)
-
-        paint.color = Color.WHITE
-        canvas.drawCircle(0f, 0f, 19f, paint)
-        canvas.drawCircle(22f, -8f, 24f, paint)
-        canvas.drawCircle(47f, 0f, 18f, paint)
-        canvas.drawRoundRect(-8f, 0f, 60f, 17f, 9f, 9f, paint)
-
-        canvas.restore()
+    private fun drawCar(c: Canvas,x: Float,y: Float) {
+        c.save()
+        c.translate(x,y)
+        p.color=carColor
+        c.drawRoundRect(0f,25f,125f,69f,12f,12f,p)
+        p.color=Color.rgb(45,45,50)
+        c.drawRoundRect(8f,56f,118f,70f,5f,5f,p)
+        p.color=Color.rgb(35,55,75)
+        c.drawRoundRect(29f,0f,94f,40f,12f,12f,p)
+        p.color=Color.rgb(125,205,235)
+        c.drawRoundRect(36f,6f,87f,33f,7f,7f,p)
+        p.color=Color.rgb(35,55,75)
+        c.drawRect(59f,5f,64f,34f,p)
+        drawWheel(c,25f,69f)
+        drawWheel(c,99f,69f)
+        p.color=Color.YELLOW
+        c.drawCircle(119f,43f,6f,p)
+        c.restore()
     }
 
-    private fun drawCar(canvas: Canvas, x: Float, y: Float) {
-        canvas.save()
-        canvas.translate(x, y)
-
-        // Корпус
-        paint.color = carColor
-        canvas.drawRoundRect(0f, 25f, 125f, 69f, 12f, 12f, paint)
-
-        paint.color = Color.rgb(45, 45, 50)
-        canvas.drawRoundRect(8f, 56f, 118f, 70f, 5f, 5f, paint)
-
-        // Кабина
-        paint.color = Color.rgb(35, 55, 75)
-        canvas.drawRoundRect(29f, 0f, 94f, 40f, 12f, 12f, paint)
-
-        paint.color = Color.rgb(125, 205, 235)
-        canvas.drawRoundRect(36f, 6f, 87f, 33f, 7f, 7f, paint)
-
-        paint.color = Color.rgb(35, 55, 75)
-        canvas.drawRect(59f, 5f, 64f, 34f, paint)
-
-        // Колёса с вращением
-        drawWheel(canvas, 25f, 69f)
-        drawWheel(canvas, 99f, 69f)
-
-        paint.color = Color.rgb(255, 245, 150)
-        canvas.drawCircle(119f, 43f, 6f, paint)
-
-        paint.color = Color.DKGRAY
-        canvas.drawRoundRect(112f, 55f, 133f, 62f, 3f, 3f, paint)
-
-        canvas.restore()
-    }
-
-    private fun drawWheel(canvas: Canvas, x: Float, y: Float) {
-        canvas.save()
-        canvas.rotate(
-            Math.toDegrees(wheelRotation.toDouble()).toFloat(),
-            x, y
-        )
-
-        paint.color = Color.rgb(25, 27, 30)
-        canvas.drawCircle(x, y, 19f, paint)
-
-        paint.color = Color.rgb(175, 185, 190)
-        canvas.drawCircle(x, y, 9f, paint)
-
-        paint.color = Color.rgb(90, 100, 110)
-        canvas.drawCircle(x, y, 4f, paint)
-
-        paint.color = Color.LTGRAY
-        for (i in 0..3) {
-            canvas.save()
-            canvas.rotate(i * 90f, x, y)
-            canvas.drawLine(x, y - 9f, x, y - 17f, paint)
-            canvas.restore()
+    private fun drawWheel(c: Canvas,x: Float,y: Float) {
+        c.save()
+        c.rotate(Math.toDegrees(wheelTurn.toDouble()).toFloat(),x,y)
+        p.color=Color.rgb(25,27,30)
+        c.drawCircle(x,y,19f,p)
+        p.color=Color.LTGRAY
+        c.drawCircle(x,y,9f,p)
+        p.color=Color.DKGRAY
+        c.drawCircle(x,y,4f,p)
+        p.color=Color.WHITE
+        for(i in 0..3) {
+            c.save()
+            c.rotate(i*90f,x,y)
+            c.drawLine(x,y-9f,x,y-17f,p)
+            c.restore()
         }
-
-        canvas.restore()
+        c.restore()
     }
 
-    private fun drawPedal(
-        canvas: Canvas,
-        x: Float,
-        y: Float,
-        label: String,
-        pressed: Boolean
-    ) {
-        paint.color = Color.argb(100, 10, 20, 30)
-
-        canvas.drawRoundRect(
-            x - 60f, y - 37f,
-            x + 60f, y + 39f,
-            17f, 17f, paint
-        )
-
-        paint.color = if (pressed) {
-            Color.rgb(255, 170, 35)
-        } else {
-            Color.rgb(40, 65, 85)
-        }
-
-        canvas.drawRoundRect(
-            x - 56f, y - 34f,
-            x + 56f, y + 34f,
-            14f, 14f, paint
-        )
-
-        paint.color = Color.WHITE
-        paint.textSize = 16f
-        paint.isFakeBoldText = true
-        paint.textAlign = Paint.Align.CENTER
-
-        canvas.drawText(label, x, y + 6f, paint)
-
-        paint.textAlign = Paint.Align.LEFT
-        paint.isFakeBoldText = false
+    private fun drawPedal(c: Canvas,x: Float,y: Float,label: String,pressed: Boolean) {
+        p.color=Color.argb(120,10,20,30)
+        c.drawRoundRect(x-57f,y-35f,x+57f,y+35f,14f,14f,p)
+        p.color=if(pressed) Color.rgb(255,165,30) else Color.rgb(40,65,85)
+        c.drawRoundRect(x-53f,y-31f,x+53f,y+31f,12f,12f,p)
+        p.color=Color.WHITE
+        p.textSize=14f
+        p.textAlign=Paint.Align.CENTER
+        p.isFakeBoldText=true
+        c.drawText(label,x,y+5f,p)
+        p.textAlign=Paint.Align.LEFT
+        p.isFakeBoldText=false
     }
 
-    override fun onTouchEvent(event: MotionEvent): Boolean {
-        val w = width.toFloat()
-        val h = height.toFloat()
+    override fun onTouchEvent(e: MotionEvent): Boolean {
+        val w=width.toFloat()
+        val h=height.toFloat()
 
-        val x = event.x
-        val y = event.y
-
-        if (event.action == MotionEvent.ACTION_DOWN &&
-            x < 150f && y < 175f
-        ) {
-            finishGame()
+        if(e.action==MotionEvent.ACTION_DOWN &&
+            e.x<150f && e.y<205f) {
+            finish()
             return true
         }
 
-        gasPressed =
-            x > w * .62f &&
-            x < w * .81f &&
-            y > h * .72f
-
-        brakePressed =
-            x >= w * .81f &&
-            y > h * .72f
-
-        if (
-            event.action == MotionEvent.ACTION_UP ||
-            event.action == MotionEvent.ACTION_CANCEL
-        ) {
-            gasPressed = false
-            brakePressed = false
+        if(e.action==MotionEvent.ACTION_UP || e.action==MotionEvent.ACTION_CANCEL) {
+            gas=false
+            brake=false
+            nitro=false
+            return true
         }
 
+        gas=false
+        brake=false
+        nitro=false
+
+        for(i in 0 until e.pointerCount) {
+            val x=e.getX(i)
+            val y=e.getY(i)
+            if(y>h*.72f && x>w*.60f && x<w*.80f) gas=true
+            if(y>h*.72f && x>=w*.80f) brake=true
+            if(y>h*.60f && y<h*.82f && x>w*.38f && x<w*.60f) nitro=true
+        }
         return true
     }
 }

@@ -1,3 +1,4 @@
+
 package com.hilltiger.racing
 
 import android.app.Activity
@@ -16,10 +17,7 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
-import kotlin.math.max
-import kotlin.math.min
-import kotlin.math.sin
-import kotlin.math.atan2
+import kotlin.math.*
 
 class MainActivity : Activity() {
 
@@ -42,6 +40,7 @@ class MainActivity : Activity() {
 
     private var coins = 250
     private var selectedCar = 0
+    private var bestDistance = 0
     private val ownedCars = mutableSetOf(0)
 
     private lateinit var statusText: TextView
@@ -60,6 +59,8 @@ class MainActivity : Activity() {
         val prefs = getSharedPreferences("hill_tiger_save", Context.MODE_PRIVATE)
 
         coins = prefs.getInt("coins", 250)
+        bestDistance = prefs.getInt("best_distance", 0)
+
         selectedCar = prefs.getInt("selected_car", 0)
             .coerceIn(0, carNames.lastIndex)
 
@@ -83,6 +84,7 @@ class MainActivity : Activity() {
             .edit()
             .putInt("coins", coins)
             .putInt("selected_car", selectedCar)
+            .putInt("best_distance", bestDistance)
             .putString("owned_cars", ownedCars.sorted().joinToString(","))
             .apply()
     }
@@ -170,10 +172,7 @@ class MainActivity : Activity() {
 
         root.addView(
             controls,
-            LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            )
+            LinearLayout.LayoutParams(-1, -2)
         )
 
         setContentView(root)
@@ -230,7 +229,7 @@ class MainActivity : Activity() {
 
     private fun refreshGarage() {
         statusText.text =
-            "🪙 Монеты: $coins     🚗 Машин: ${ownedCars.size}/${carNames.size}"
+            "🪙 $coins монет     🏆 Рекорд: $bestDistance м"
 
         carNameText.text = carNames[selectedCar]
 
@@ -248,15 +247,16 @@ class MainActivity : Activity() {
 
     private fun showGame() {
         setContentView(
-            GameView(this, carColors[selectedCar]) {
-                coins += 25
+            GameView(this, carColors[selectedCar]) { earned, distance ->
+                coins += earned
+                bestDistance = max(bestDistance, distance)
                 saveProgress()
 
                 runOnUiThread {
                     Toast.makeText(
                         this,
-                        "+25 монет за заезд!",
-                        Toast.LENGTH_SHORT
+                        "Заезд окончен! +$earned монет",
+                        Toast.LENGTH_LONG
                     ).show()
 
                     showGarage()
@@ -286,7 +286,6 @@ private fun gradient(
         topColor, bottomColor,
         Shader.TileMode.CLAMP
     )
-
     canvas.drawRect(left, top, right, bottom, paint)
     paint.shader = null
 }
@@ -331,16 +330,9 @@ private class CarPreviewView(context: Context) : View(context) {
         canvas.drawOval(-w * .15f, h * .64f, w * .55f, h * 1.15f, paint)
         canvas.drawOval(w * .35f, h * .62f, w * 1.15f, h * 1.15f, paint)
 
-        drawCar(canvas, w * .5f - 85f, h * .52f, 1.45f)
-    }
-
-    private fun drawCar(canvas: Canvas, x: Float, y: Float, scale: Float) {
         canvas.save()
-        canvas.translate(x, y)
-        canvas.scale(scale, scale)
-
-        paint.color = Color.argb(65, 0, 0, 0)
-        canvas.drawOval(0f, 72f, 125f, 92f, paint)
+        canvas.translate(w * .5f - 85f, h * .52f)
+        canvas.scale(1.45f, 1.45f)
 
         paint.color = carColor
         canvas.drawRoundRect(0f, 30f, 125f, 75f, 12f, 12f, paint)
@@ -359,9 +351,6 @@ private class CarPreviewView(context: Context) : View(context) {
         canvas.drawCircle(25f, 74f, 8f, paint)
         canvas.drawCircle(98f, 74f, 8f, paint)
 
-        paint.color = Color.YELLOW
-        canvas.drawCircle(119f, 48f, 5f, paint)
-
         canvas.restore()
     }
 }
@@ -369,7 +358,7 @@ private class CarPreviewView(context: Context) : View(context) {
 private class GameView(
     context: Context,
     private val carColor: Int,
-    private val onFinish: () -> Unit
+    private val onFinish: (Int, Int) -> Unit
 ) : View(context) {
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -380,7 +369,6 @@ private class GameView(
     private var velocity = 0f
     private var distance = 0
 
-    // Физика машины
     private var carY = 0f
     private var verticalVelocity = 0f
     private var carAngle = 0f
@@ -390,13 +378,30 @@ private class GameView(
     private var gasPressed = false
     private var brakePressed = false
 
+    private var fuel = 100f
+    private var earnedCoins = 0
+    private var finished = false
+
+    private var wheelRotation = 0f
+    private var shake = 0f
     private var frame = 0
+
+    private val collectedCoins = mutableSetOf<Int>()
 
     private fun groundAt(worldX: Float, h: Float): Float {
         return h * .70f +
             sin(worldX / 100f) * 22f +
             sin(worldX / 47f) * 9f +
             sin(worldX / 230f) * 18f
+    }
+
+    private fun finishGame() {
+        if (finished) return
+        finished = true
+        gasPressed = false
+        brakePressed = false
+
+        onFinish(earnedCoins + 25, distance)
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -407,18 +412,21 @@ private class GameView(
 
         frame++
 
-        // Первоначальное положение машины
         if (!physicsStarted) {
             carY = (
-                (groundAt(carWorldX + 25f, h) +
-                    groundAt(carWorldX + 99f, h)) / 2f
-                ) - 88f
+                groundAt(carWorldX + 25f, h) +
+                    groundAt(carWorldX + 99f, h)
+                ) / 2f - 88f
+
             physicsStarted = true
         }
 
-        // Двигатель и тормоз
-        if (gasPressed) {
+        if (finished) return
+
+        // Двигатель
+        if (gasPressed && fuel > 0f) {
             velocity = min(velocity + .22f, 12f)
+            fuel = max(0f, fuel - .055f)
         }
 
         if (brakePressed) {
@@ -429,60 +437,75 @@ private class GameView(
             velocity *= .985f
         }
 
-        carWorldX = max(80f, carWorldX + velocity)
+        if (fuel <= 0f) {
+            finishGame()
+            return
+        }
 
-        // Поверхность под задним и передним колёсами
+        carWorldX = max(80f, carWorldX + velocity)
+        wheelRotation += velocity * .08f
+
         val rearGround = groundAt(carWorldX + 25f, h)
         val frontGround = groundAt(carWorldX + 99f, h)
-
         val targetCarY = (rearGround + frontGround) / 2f - 88f
 
-        // Наклон машины в соответствии со склоном
-        val slopeAngle = atan2(
-            frontGround - rearGround,
-            74f
-        )
-
-        // Вертикальная физика: гравитация и приземление
-        verticalVelocity += 0.75f
+        // Гравитация и подвеска
+        verticalVelocity += .75f
         carY += verticalVelocity
 
         if (carY >= targetCarY) {
             val impact = verticalVelocity
-
             carY = targetCarY
 
-            // Отскок при приземлении
-            if (impact > 2.5f) {
-                verticalVelocity = -min(impact * .32f, 8f)
+            if (impact > 3f) {
+                verticalVelocity = -min(impact * .30f, 8f)
+                shake = min(impact * 1.5f, 12f)
             } else {
                 verticalVelocity = 0f
             }
         }
 
-        // Поворот кузова в воздухе
+        val slopeAngle = atan2(
+            frontGround - rearGround,
+            74f
+        )
+
         val airborne = carY < targetCarY - 2f
 
         if (airborne) {
-            if (gasPressed) angularVelocity -= 0.0018f
-            if (brakePressed) angularVelocity += 0.0025f
+            if (gasPressed) angularVelocity -= .0018f
+            if (brakePressed) angularVelocity += .0025f
 
-            angularVelocity *= 0.99f
+            angularVelocity *= .99f
             carAngle += angularVelocity
         } else {
-            angularVelocity *= 0.85f
-            carAngle += (slopeAngle - carAngle) * 0.16f
+            angularVelocity *= .85f
+            carAngle += (slopeAngle - carAngle) * .16f
         }
 
-        carAngle = carAngle.coerceIn(-0.65f, 0.65f)
+        carAngle = carAngle.coerceIn(-.65f, .65f)
 
-        // Камера следует за машиной
+        shake *= .82f
+
         val cameraTarget = max(0f, carWorldX - w * .38f)
         cameraX += (cameraTarget - cameraX) * .12f
 
         distance = ((carWorldX - 150f) / 10f)
-            .toInt()
-            .coerceAtLeast(0)
+            .toInt().coerceAtLeast(0)
+
+        // Сбор монет
+        val coinIndex = ((carWorldX - 500f) / 280f).toInt()
+
+        for (i in max(0, coinIndex - 1)..coinIndex + 1) {
+            val coinX = 500f + i * 280f
+
+            if (
+                abs(carWorldX - coinX) < 48f &&
+                collectedCoins.add(i)
+            ) {
+                earnedCoins += 10
+            }
+        }
 
         // Небо
         gradient(
@@ -495,23 +518,19 @@ private class GameView(
         paint.color = Color.rgb(255, 238, 140)
         canvas.drawCircle(w * .82f, h * .17f, 38f, paint)
 
-        paint.color = Color.argb(45, 255, 255, 255)
-        canvas.drawCircle(w * .82f, h * .17f, 49f, paint)
-
         // Облака
         canvas.save()
         canvas.translate(-cameraX * .06f, 0f)
 
         for (i in -1..3) {
             val offset = i * w
-            drawCloud(canvas, offset + w * .17f, h * .18f, 1f)
-            drawCloud(canvas, offset + w * .53f, h * .27f, .7f)
-            drawCloud(canvas, offset + w * .85f, h * .20f, .9f)
+            drawCloud(canvas, offset + w * .17f, h * .18f)
+            drawCloud(canvas, offset + w * .65f, h * .25f)
         }
 
         canvas.restore()
 
-        // Дальние горы
+        // Горы
         canvas.save()
         canvas.translate(-cameraX * .18f, 0f)
 
@@ -533,22 +552,6 @@ private class GameView(
             }
 
             canvas.drawPath(mountains, paint)
-
-            paint.color = Color.rgb(235, 245, 245)
-
-            val snow = Path().apply {
-                moveTo(offset + w * .11f, h * .40f)
-                lineTo(offset + w * .16f, h * .30f)
-                lineTo(offset + w * .22f, h * .42f)
-                close()
-
-                moveTo(offset + w * .50f, h * .43f)
-                lineTo(offset + w * .57f, h * .34f)
-                lineTo(offset + w * .64f, h * .43f)
-                close()
-            }
-
-            canvas.drawPath(snow, paint)
         }
 
         canvas.restore()
@@ -600,49 +603,58 @@ private class GameView(
             canvas.drawLine(x + 3f, y, x + 7f, y - 8f, paint)
         }
 
-        // Камешки
-        paint.color = Color.rgb(185, 145, 100)
+        // Монеты на трассе
+        for (i in 0..(distance / 28 + 3)) {
+            val coinX = 500f + i * 280f
+            val screenX = coinX - cameraX
 
-        for (i in 0..12) {
-            val x = i * (w / 12f) + 18f
-            val y = groundAt(cameraX + x, h) + 42f
-            canvas.drawCircle(x, y, 3f, paint)
+            if (
+                screenX in -30f..(w + 30f) &&
+                i !in collectedCoins
+            ) {
+                val coinY = groundAt(coinX, h) - 65f
+
+                paint.color = Color.rgb(255, 190, 25)
+                canvas.drawCircle(screenX, coinY, 13f, paint)
+
+                paint.color = Color.rgb(255, 240, 120)
+                canvas.drawCircle(screenX, coinY, 8f, paint)
+
+                paint.color = Color.rgb(190, 115, 10)
+                paint.textSize = 13f
+                canvas.drawText("$", screenX - 4f, coinY + 5f, paint)
+            }
         }
 
-        // Машина
         val screenCarX = carWorldX - cameraX
 
-        // Тень
-        paint.color = Color.argb(65, 0, 0, 0)
-        canvas.drawOval(
-            screenCarX + 5f,
-            targetCarY + 82f,
-            screenCarX + 125f,
-            targetCarY + 95f,
-            paint
-        )
+        // Пыль при езде и приземлении
+        if (velocity > 1f || shake > 2f) {
+            paint.color = Color.argb(110, 220, 205, 175)
 
-        // Пыль
-        if (velocity > 1f && !airborne) {
-            paint.color = Color.argb(100, 220, 205, 175)
+            val dustY = groundAt(carWorldX + 20f, h)
 
             canvas.drawCircle(
-                screenCarX - 5f,
-                targetCarY + 78f,
+                screenCarX - 8f,
+                dustY - 5f,
                 7f + (frame % 4),
                 paint
             )
 
             canvas.drawCircle(
-                screenCarX - 18f,
-                targetCarY + 68f,
+                screenCarX - 20f,
+                dustY - 13f,
                 5f,
                 paint
             )
         }
 
-        // Поворот всего кузова вокруг центра
+        // Машина с вращением кузова и колёс
         canvas.save()
+
+        val shakeX = sin(frame.toFloat()) * shake
+        canvas.translate(shakeX, 0f)
+
         canvas.rotate(
             Math.toDegrees(carAngle.toDouble()).toFloat(),
             screenCarX + 66f,
@@ -654,25 +666,46 @@ private class GameView(
         canvas.restore()
 
         // Панель дистанции
-        paint.color = Color.argb(185, 20, 35, 50)
-        canvas.drawRoundRect(12f, 12f, 235f, 88f, 16f, 16f, paint)
+        paint.color = Color.argb(190, 20, 35, 50)
+        canvas.drawRoundRect(12f, 12f, 250f, 115f, 16f, 16f, paint)
 
         paint.color = Color.WHITE
-        paint.textSize = 21f
+        paint.textSize = 20f
         paint.isFakeBoldText = true
-        canvas.drawText("🏁 $distance м", 27f, 43f, paint)
+        canvas.drawText("🏁 $distance м", 27f, 40f, paint)
 
-        paint.textSize = 14f
+        paint.textSize = 15f
         paint.isFakeBoldText = false
-        canvas.drawText("HILL TIGER RACING", 27f, 69f, paint)
+        canvas.drawText("🪙 +$earnedCoins", 27f, 66f, paint)
+        canvas.drawText("🏆 Рекорд: $distance м", 27f, 91f, paint)
+
+        // Индикатор топлива
+        paint.color = Color.DKGRAY
+        canvas.drawRoundRect(270f, 20f, 430f, 42f, 8f, 8f, paint)
+
+        paint.color = if (fuel > 30f) {
+            Color.rgb(70, 205, 90)
+        } else {
+            Color.rgb(235, 65, 45)
+        }
+
+        canvas.drawRoundRect(
+            273f, 23f,
+            273f + 154f * fuel / 100f, 39f,
+            6f, 6f, paint
+        )
+
+        paint.color = Color.WHITE
+        paint.textSize = 13f
+        canvas.drawText("⛽ БЕНЗИН ${fuel.toInt()}%", 270f, 60f, paint)
 
         // Кнопка гаража
         paint.color = Color.argb(190, 20, 35, 50)
-        canvas.drawRoundRect(12f, 100f, 130f, 143f, 12f, 12f, paint)
+        canvas.drawRoundRect(12f, 125f, 130f, 168f, 12f, 12f, paint)
 
         paint.color = Color.WHITE
         paint.textSize = 16f
-        canvas.drawText("← ГАРАЖ", 27f, 128f, paint)
+        canvas.drawText("← ГАРАЖ", 27f, 153f, paint)
 
         // Педали
         drawPedal(canvas, w * .72f, h * .87f, "ГАЗ", gasPressed)
@@ -681,22 +714,14 @@ private class GameView(
         postInvalidateDelayed(30)
     }
 
-    private fun drawCloud(
-        canvas: Canvas,
-        x: Float,
-        y: Float,
-        scale: Float
-    ) {
+    private fun drawCloud(canvas: Canvas, x: Float, y: Float) {
         canvas.save()
         canvas.translate(x, y)
-        canvas.scale(scale, scale)
 
-        paint.color = Color.argb(225, 255, 255, 255)
-
+        paint.color = Color.WHITE
         canvas.drawCircle(0f, 0f, 19f, paint)
         canvas.drawCircle(22f, -8f, 24f, paint)
         canvas.drawCircle(47f, 0f, 18f, paint)
-
         canvas.drawRoundRect(-8f, 0f, 60f, 17f, 9f, 9f, paint)
 
         canvas.restore()
@@ -710,7 +735,6 @@ private class GameView(
         paint.color = carColor
         canvas.drawRoundRect(0f, 25f, 125f, 69f, 12f, 12f, paint)
 
-        // Нижняя часть кузова
         paint.color = Color.rgb(45, 45, 50)
         canvas.drawRoundRect(8f, 56f, 118f, 70f, 5f, 5f, paint)
 
@@ -718,34 +742,48 @@ private class GameView(
         paint.color = Color.rgb(35, 55, 75)
         canvas.drawRoundRect(29f, 0f, 94f, 40f, 12f, 12f, paint)
 
-        // Стёкла
         paint.color = Color.rgb(125, 205, 235)
         canvas.drawRoundRect(36f, 6f, 87f, 33f, 7f, 7f, paint)
 
-        // Перемычка окна
         paint.color = Color.rgb(35, 55, 75)
         canvas.drawRect(59f, 5f, 64f, 34f, paint)
 
-        // Колёса
-        paint.color = Color.rgb(25, 27, 30)
-        canvas.drawCircle(25f, 69f, 19f, paint)
-        canvas.drawCircle(99f, 69f, 19f, paint)
+        // Колёса с вращением
+        drawWheel(canvas, 25f, 69f)
+        drawWheel(canvas, 99f, 69f)
 
-        paint.color = Color.rgb(175, 185, 190)
-        canvas.drawCircle(25f, 69f, 9f, paint)
-        canvas.drawCircle(99f, 69f, 9f, paint)
-
-        paint.color = Color.rgb(90, 100, 110)
-        canvas.drawCircle(25f, 69f, 4f, paint)
-        canvas.drawCircle(99f, 69f, 4f, paint)
-
-        // Фара
         paint.color = Color.rgb(255, 245, 150)
         canvas.drawCircle(119f, 43f, 6f, paint)
 
-        // Бампер
         paint.color = Color.DKGRAY
         canvas.drawRoundRect(112f, 55f, 133f, 62f, 3f, 3f, paint)
+
+        canvas.restore()
+    }
+
+    private fun drawWheel(canvas: Canvas, x: Float, y: Float) {
+        canvas.save()
+        canvas.rotate(
+            Math.toDegrees(wheelRotation.toDouble()).toFloat(),
+            x, y
+        )
+
+        paint.color = Color.rgb(25, 27, 30)
+        canvas.drawCircle(x, y, 19f, paint)
+
+        paint.color = Color.rgb(175, 185, 190)
+        canvas.drawCircle(x, y, 9f, paint)
+
+        paint.color = Color.rgb(90, 100, 110)
+        canvas.drawCircle(x, y, 4f, paint)
+
+        paint.color = Color.LTGRAY
+        for (i in 0..3) {
+            canvas.save()
+            canvas.rotate(i * 90f, x, y)
+            canvas.drawLine(x, y - 9f, x, y - 17f, paint)
+            canvas.restore()
+        }
 
         canvas.restore()
     }
@@ -796,9 +834,9 @@ private class GameView(
         val y = event.y
 
         if (event.action == MotionEvent.ACTION_DOWN &&
-            x < 150f && y < 155f
+            x < 150f && y < 175f
         ) {
-            onFinish()
+            finishGame()
             return true
         }
 
